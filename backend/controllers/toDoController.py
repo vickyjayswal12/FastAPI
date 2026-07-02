@@ -42,7 +42,7 @@ async def addToDo(ToDo : ToDo,response: Response):
         print("id :", todo.index(ToDo.item))    
         # todo[id] = ToDo.item
         response.status_code = status.HTTP_201_CREATED
-        return {"id": todo.index(ToDo.item), "item": ToDo.item}
+        return {"id": todo.index(ToDo.item), "item": ToDo.item,"from": "cicd pipelie"}
     except Exception as e:
         print("Error :", e)
         return {"error": str(e)}
