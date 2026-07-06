@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
 
-const emptyItem = { task: '', priority: 2, description: '' }
+const emptyItem = { task: '', priority: 2, description: '', tags: '' }
 
-export default function TodoForm({ onSubmit, submitLabel, initialValues, onCancel }) {
+export default function TodoForm({ onSubmit, submitLabel, initialValues, onCancel, showTags = true }) {
   const [item, setItem] = useState(initialValues || emptyItem)
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     if (initialValues) {
-      setItem(initialValues)
+      setItem({
+        ...emptyItem,
+        ...initialValues,
+        tags: initialValues.tags || '',
+      })
     }
   }, [initialValues])
 
@@ -44,9 +48,17 @@ export default function TodoForm({ onSubmit, submitLabel, initialValues, onCance
       <textarea
         value={item.description || ''}
         onChange={(e) => setItem({ ...item, description: e.target.value })}
-        placeholder="Description (optional)"
-        rows={initialValues ? 2 : 2}
+        placeholder="Description — One-to-One (TodoDetail)"
+        rows={2}
       />
+      {showTags && !initialValues && (
+        <input
+          type="text"
+          value={item.tags || ''}
+          onChange={(e) => setItem({ ...item, tags: e.target.value })}
+          placeholder="Tags (comma separated) — Many-to-Many"
+        />
+      )}
       <div className="form-actions">
         {onCancel && (
           <button type="button" className="btn btn-ghost" onClick={onCancel}>

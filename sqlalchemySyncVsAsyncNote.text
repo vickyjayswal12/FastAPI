@@ -1,0 +1,270 @@
+================================================================================
+SQLALCHEMY + FASTAPI: SYNC vs ASYNC — WHY FASTAPI RECOMMENDS THIS PAIRING
+================================================================================
+
+FastAPI documentation recommends:
+
+    def          + synchronous SQLAlchemy (Session)
+    async def    + AsyncSession (async engine)
+
+NOT mixing:
+
+    async def    + synchronous Session   ← what toDoController2 does today
+    def          + AsyncSession            ← also wrong
+
+This note explains WHY, with examples from this ToDo project.
+
+
+================================================================================
+1. THE CORE RULE
+================================================================================
+
+    async def  →  use await for I/O (database, HTTP, files)
+    def        →  blocking code runs in a thread pool (does not block event loop)
+
+If you use async def but call SYNC database code without await:
+
+    - FastAPI thinks the route is async
+    - db.query() BLOCKS the entire event loop while waiting for MySQL
+    - Other requests wait unnecessarily
+    - You get no benefit of async
+
+If you use def with sync SQLAlchemy:
+
+    - FastAPI runs your route in a thread pool
+    - Event loop stays free for other requests
+    - Correct pattern for sync Session
+
+
+================================================================================
+2. OPTION A (RECOMMENDED FOR YOUR PROJECT TODAY): def + SYNC SQLAlchemy
+================================================================================
+
+Setup (orm.py — what you already have):
+
+    engine = create_engine("mysql+pymysql://...")
+    SessionLocal = sessionmaker(bind=engine)
+
+Controller — use def, NOT async def:
+
+    from database.orm import SessionLocal
+    from database.models.todo import Todo
+
+    def getToDos(request: Request, response: Response):
+        db = SessionLocal()
+        try:
+            user_id = request.state.user["id"]
+            todos = (
+                db.query(Todo)
+                .filter(Todo.user_id == user_id)
+                .all()
+            )
+            response.status_code = 200
+            return {"data": [todo_to_row(t) for t in todos]}
+        finally:
+            db.close()
+
+Why this is correct:
+
+    - db.query() is blocking → route is def
+    - FastAPI runs def routes in thread pool
+    - Event loop not blocked
+    - Simple, matches PyMySQL + SessionLocal
+
+Your toDoController2.py today:
+
+    async def getToDos(...)   ← async keyword
+        db.query(Todo)...     ← sync call, no await
+
+    Works for learning/small apps, but NOT the recommended pattern.
+    Better: change async def → def for all sync DB controllers.
+
+
+================================================================================
+3. OPTION B (RECOMMENDED FOR HIGH CONCURRENCY): async def + AsyncSession
+================================================================================
+
+Setup (orm_async.py — example, not in project yet):
+
+    from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+
+    engine = create_async_engine(
+        "mysql+asyncmy://user:pass@localhost/todo_db",
+        pool_pre_ping=True,
+    )
+    AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+Controller — async def WITH await:
+
+    from sqlalchemy import select
+    from database.orm_async import AsyncSessionLocal
+    from database.models.todo import Todo
+
+    async def getToDos(request: Request, response: Response):
+        async with AsyncSessionLocal() as db:
+            user_id = request.state.user["id"]
+            result = await db.execute(
+                select(Todo).where(Todo.user_id == user_id)
+            )
+            todos = result.scalars().all()
+            response.status_code = 200
+            return {"data": [todo_to_row(t) for t in todos]}
+
+    async def addToDo(payload: ToDo, request: Request, response: Response):
+        async with AsyncSessionLocal() as db:
+            todo = Todo(title=payload.item.task, user_id=request.state.user["id"])
+            db.add(todo)
+            await db.commit()
+            await db.refresh(todo)
+            response.status_code = 201
+            return {"id": todo.id}
+
+Why this is correct:
+
+    - Every DB call uses await
+    - While waiting for MySQL, event loop serves other requests
+    - Best when many concurrent users / slow DB
+
+Requires:
+
+    pip install asyncmy   (or aiomysql)
+    Async engine URL: mysql+asyncmy://...
+
+
+================================================================================
+4. SIDE-BY-SIDE COMPARISON
+================================================================================
+
+| | def + Sync Session | async def + AsyncSession | async def + Sync Session (current) |
+|---|-------------------|--------------------------|----------------------------------|
+| FastAPI recommendation | YES | YES | NO |
+| Engine | create_engine | create_async_engine | create_engine |
+| Session | SessionLocal() | AsyncSessionLocal() | SessionLocal() |
+| Query | db.query(Todo).all() | await db.execute(select(Todo)) | db.query(Todo).all() |
+| Commit | db.commit() | await db.commit() | db.commit() |
+| Event loop | Safe (thread pool) | Safe (await) | BLOCKED during DB wait |
+| Complexity | Low | Higher | Misleading |
+| Your project | Easy migrate | Full rewrite | toDoController2 today |
+
+
+================================================================================
+5. WHAT HAPPENS UNDER THE HOOD (FASTAPI)
+================================================================================
+
+When request hits GET /todos:
+
+    SYNC route (def):
+        Request → FastAPI puts route in thread pool → db.query() blocks thread only
+                → other async routes still run on event loop
+
+    ASYNC route (async def) + await db:
+        Request → event loop runs route → await pauses THIS task only
+                → event loop handles other requests
+
+    ASYNC route (async def) + sync db.query():
+        Request → event loop runs route → db.query() BLOCKS event loop
+                → ALL requests wait (bad under load)
+
+
+================================================================================
+6. SIMPLE ANALOGY
+================================================================================
+
+    Event loop = one receptionist handling many phone lines
+
+    def + sync DB:
+        Receptionist asks assistant (thread) to call bank
+        Receptionist keeps answering other calls
+
+    async def + AsyncSession:
+        Receptionist calls bank, puts caller on hold (await)
+        Answers other calls while waiting
+
+    async def + sync DB (your current mix):
+        Receptionist calls bank and STOPS everything until bank answers
+        Nobody else gets help during that time
+
+
+================================================================================
+7. WHAT TO DO IN THIS PROJECT
+================================================================================
+
+Current stack:
+    - orm.py: sync engine + SessionLocal
+    - PyMySQL driver
+    - toDoController2.py: async def + sync Session
+
+Quick fix (recommended for now):
+    Change controller functions from async def → def
+
+    Before:
+        async def getToDos(request, response):
+            db = SessionLocal()
+            todos = db.query(Todo).all()
+
+    After:
+        def getToDos(request, response):
+            db = SessionLocal()
+            todos = db.query(Todo).all()
+
+Future (if you need more concurrency):
+  1. Add asyncmy to requirements.txt
+  2. Create async engine + AsyncSessionLocal
+  3. Rewrite controllers with await db.execute(...)
+  4. Keep async def on routes
+
+
+================================================================================
+8. AUTH CONTROLLER EXAMPLE (SAME RULE)
+================================================================================
+
+Current login (sync Session inside async def):
+
+    async def login(LoginUser, response):
+        db = SessionLocal()
+        user = db.query(User).filter(...).first()   # sync, blocks loop
+
+Better (sync pairing):
+
+    def login(LoginUser, response):
+        db = SessionLocal()
+        user = db.query(User).filter(...).first()
+        db.close()
+
+Async version (if using AsyncSession):
+
+    async def login(LoginUser, response):
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(select(User).where(User.email == email))
+            user = result.scalar_one_or_none()
+            ...
+
+
+================================================================================
+9. ONE-LINE SUMMARY
+================================================================================
+
+    Sync database  →  def routes
+    Async database →  async def routes + await
+
+    Do not use async def with blocking db.query() / db.commit()
+    unless you accept blocking the event loop (OK for learning, not for production scale).
+
+
+================================================================================
+10. REFERENCES
+================================================================================
+
+    FastAPI docs: "If you are using a database library"
+    https://fastapi.tiangolo.com/async/#path-operation-functions
+
+    SQLAlchemy async:
+    https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html
+
+    This project files:
+    - backend/database/orm.py          (sync setup)
+    - backend/controllers/toDoController2.py
+    - backend/controllers/authController.py
+
+    See also: note.txt — "FastAPI (Python) vs Node.js — Async, Event Loop & Threads"
+              section 1A — Single-threaded (Node) vs Multiple threads (FastAPI)

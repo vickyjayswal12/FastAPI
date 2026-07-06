@@ -3,7 +3,7 @@ import jwt
 from jwt.exceptions import InvalidTokenError
 import os
 from datetime import datetime, timedelta, timezone
-
+from database.models.user import User
 
 def encryptPass (password : str) -> str:
     return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
@@ -37,28 +37,32 @@ def _expires_at(duration: str | None) -> datetime:
     return now + timedelta(minutes=15)
 
 
-def generateAccessToken (user : dict) -> str:
-    jwt_secret = os.getenv('JWT_SECRET')    
-    jwt_algorithm = os.getenv('JWT_ALGORITHM')
-    payload = {
-        "id": user["id"],
-        "username": user["username"],
-        "email": user["email"],
-        "role": user["role"],
-        "exp": _expires_at(os.getenv('ACCESS_TOKEN_EXPIRES_IN')),
-    }
-    print(" generateAccessToken payload :", payload)
-    return jwt.encode(payload, jwt_secret, algorithm=jwt_algorithm)
+def generateAccessToken (user : User) -> str:
+    try:
+        jwt_secret = os.getenv('JWT_SECRET')    
+        jwt_algorithm = os.getenv('JWT_ALGORITHM')
+        print(" generateAccessToken user :", user,type(user))
+        payload = {
+            "id": user['id'],
+            "username": user['username'],
+            "email": user['email'],
+            "role": user['role'],
+            "exp": _expires_at(os.getenv('ACCESS_TOKEN_EXPIRES_IN')),
+        }
+        print(" generateAccessToken payload :", payload)
+        return jwt.encode(payload, jwt_secret, algorithm=jwt_algorithm)
+    except Exception as e:
+        print("generateAccessToken error :", e)
 
 
-def generateRefreshToken (user : dict) -> str:
+def generateRefreshToken (user : User) -> str:
     jwt_secret = os.getenv('JWT_SECRET')    
     jwt_algorithm = os.getenv('JWT_ALGORITHM')
-    payload = {
-        "id": user["id"],
-        "username": user["username"],
-        "email": user["email"],
-        "role": user["role"],
+    payload = { 
+        "id": user['id'],
+        "username": user['username'],
+        "email": user['email'],
+        "role": user['role'],
         "exp": _expires_at(os.getenv('REFRESH_TOKEN_EXPIRES_IN')),
         "type": "refresh",
     }
