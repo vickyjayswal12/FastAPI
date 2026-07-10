@@ -229,6 +229,46 @@ textarea {
   justify-content: flex-end;
 }
 
+.ai-hint-section {
+  padding: 1rem;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(139, 92, 246, 0.08));
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ai-hint-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ai-hint-input {
+  width: 100%;
+}
+
+.ai-hint-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.form-error {
+  font-size: 0.85rem;
+  color: var(--danger);
+  margin: 0;
+}
+
+.btn-ai {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: white;
+}
+
+.btn-ai:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
 /* Buttons */
 .btn {
   font-family: inherit;

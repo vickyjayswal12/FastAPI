@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 load_dotenv() # this will load the environment variables from the .env file and set them in the environment variables of the system
 
 from fastapi import FastAPI, Request
+from routes.aiRoutes import router as aiRouter
 from routes.authRoutes import router as authRouter
 from routes.toDoRoutes import router as toDoRouter
 from utils.logger import configure_uvicorn_logging, logger
@@ -35,3 +36,4 @@ async def log_requests(request: Request, call_next):
 
 app.include_router(toDoRouter)
 app.include_router(authRouter)
+app.include_router(aiRouter)

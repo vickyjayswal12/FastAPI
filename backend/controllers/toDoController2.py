@@ -91,17 +91,6 @@ async def getToDos(request: Request, response: Response):
 async def addToDo(ToDo: ToDo, request: Request, response: Response):
     db = _get_db()
     try:
-        print("request :", dir(request))
-        print("body :", await request.body())
-        # print("bodyin json :", await request.json())
-        print("headers :", request.headers)
-        print("query :", request.query_params)
-        print("path :", request.url.path)
-        print("method :", request.method)
-        print("cookies :", request.cookies)
-        # print("files :", request.files)
-        # print("form :", request.form)
-        print("json :", await request.json())
         user_id = request.state.user["id"]
         todo = Todo(
             title=ToDo.item.task,
