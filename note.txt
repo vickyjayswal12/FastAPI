@@ -5565,3 +5565,106 @@ FastAPI:  1 receptionist (event loop) for async routes
 
 **Different:** Node = 1 thread for app code. FastAPI = 1 loop thread + thread pool (multi-thread for sync code).
 
+
+================================================================================
+Docker Compose: where ${DB_PASSWORD} / ${DB_NAME} come from
+================================================================================
+
+In docker-compose.yml:
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+
+These are Compose file substitutions — filled in when Compose parses the YAML,
+not by MySQL itself.
+
+
+--------------------------------------------------------------------------------
+1. Default: project .env (no config in YAML)
+--------------------------------------------------------------------------------
+
+There is NO line in docker-compose.yml that says “read from .env”.
+
+Compose ALWAYS looks for a file named `.env` in the same folder as the compose file:
+
+    ToDo/
+      docker-compose.yml
+      .env                 ← used automatically for ${DB_PASSWORD}, ${DB_NAME}, etc.
+
+Example .env:
+
+    DB_PASSWORD=MyStrongPassword123
+    DB_NAME=todo_db
+
+Compose turns:
+
+    MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+    MYSQL_DATABASE: ${DB_NAME}
+
+into:
+
+    MYSQL_ROOT_PASSWORD: MyStrongPassword123
+    MYSQL_DATABASE: todo_db
+
+and passes those into the MySQL container.
+
+
+--------------------------------------------------------------------------------
+2. Shell environment overrides .env
+--------------------------------------------------------------------------------
+
+If you export vars first, those win over .env:
+
+    export DB_PASSWORD=other
+    docker compose up
+
+
+--------------------------------------------------------------------------------
+3. Use another env file (e.g. .local.env)
+--------------------------------------------------------------------------------
+
+Pass it with --env-file when you run Compose:
+
+    docker compose --env-file .local.env up
+
+Then ${DB_PASSWORD} / ${DB_NAME} come from .local.env, not from .env.
+
+Example .local.env:
+
+    DB_PASSWORD=LocalPass123
+    DB_NAME=todo_db_local
+
+Shortcut — set once in the shell:
+
+    export COMPOSE_ENV_FILES=.local.env
+    docker compose up
+
+
+--------------------------------------------------------------------------------
+4. Important distinction: two different “env” ideas
+--------------------------------------------------------------------------------
+
+| Mechanism                         | Purpose                                              |
+|-----------------------------------|------------------------------------------------------|
+| `${DB_PASSWORD}` in YAML          | Read from host `.env` / shell / `--env-file` at compose time |
+| `env_file: .env` on a service     | Inject vars INTO the container at runtime            |
+| `--env-file .local.env` (CLI)     | Substituting `${...}` IN THE YAML                    |
+| `env_file: .local.env` (service)  | Injecting vars INTO that container                   |
+
+For lines like:
+
+    MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+
+you need the CLI `--env-file` (or the default `.env`).
+`env_file:` on the service alone does NOT fill `${DB_PASSWORD}` in the compose file.
+
+
+--------------------------------------------------------------------------------
+5. One-line summary
+--------------------------------------------------------------------------------
+
+`${...}` in docker-compose.yml = substitution on the HOST when Compose runs
+(default file name: `.env`; override with `docker compose --env-file .local.env up`).
+
+`env_file:` under a service = what the APP INSIDE the container sees.
