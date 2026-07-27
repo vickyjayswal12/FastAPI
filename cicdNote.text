@@ -343,3 +343,75 @@ Self-hosted runner (local machine):
     See cicdSelfHostedNote.text for full setup on branch ci-cd-pipeline-local-machine
 
 ================================================================================
+
+================================================================================
+11. How GitHub Actions gets the project codebase for build
+================================================================================
+
+In deploy.yml (deploy-cloud job):
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Build and push backend image
+      run: |
+        docker build -t vickygeek/todo_fast_api:latest ./backend
+        docker push vickygeek/todo_fast_api:latest
+
+Question: How does the GitHub server get access to the project code for the build?
+Answer: Yes — from GitHub (this repository), via the Checkout step.
+
+
+--------------------------------------------------------------------------------
+What happens step by step
+--------------------------------------------------------------------------------
+
+1. You push to a branch (e.g. main).
+
+2. GitHub starts a temporary VM (runs-on: ubuntu-latest) — empty at first.
+
+3. actions/checkout@v4 clones THIS GitHub repository into that VM
+   (like git clone) at the commit that triggered the workflow.
+
+4. After checkout, the VM has your project folder (backend/, frontend/, etc.).
+
+5. Later steps build from that local copy:
+
+       docker build ... ./backend
+       docker build ... ./frontend
+
+So Docker builds from the checked-out code on the GitHub runner —
+NOT from your laptop, and NOT from Docker Hub source.
+
+
+--------------------------------------------------------------------------------
+Flow diagram
+--------------------------------------------------------------------------------
+
+    Your laptop  →  git push  →  GitHub repo
+                                      ↓
+                             GitHub Actions VM
+                                      ↓
+                        actions/checkout (clone from GitHub)
+                                      ↓
+                        docker build ./backend  ./frontend
+                                      ↓
+                        docker push → Docker Hub
+
+
+--------------------------------------------------------------------------------
+Access (public vs private repo)
+--------------------------------------------------------------------------------
+
+- Public repo:  checkout just clones it.
+- Private repo: the job’s built-in GITHUB_TOKEN lets actions/checkout clone privately.
+
+
+--------------------------------------------------------------------------------
+One-line summary
+--------------------------------------------------------------------------------
+
+Yes — the runner gets the codebase from GitHub via actions/checkout@v4,
+then builds Docker images from that clone.
+
+================================================================================
